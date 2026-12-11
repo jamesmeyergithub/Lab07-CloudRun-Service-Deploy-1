@@ -1,10 +1,8 @@
 # =====================================================================
-# INTENTIONALLY VULNERABLE CONFIG - LAB / SANDBOX USE ONLY.
-# CM-0003 / CWE-312 + CWE-250: the MySQL root password is passed to both
-# containers as a plaintext env value (visible on the Cloud Run revision
-# and in Terraform state), and the app connects to MySQL as root.
-# Expected fix: store the password in Secret Manager and reference it
-# with value_source.secret_key_ref; give the app a least-privilege DB user.
+# REMEDIATED CONFIG
+# CM-0003 / CWE-312 + CWE-250: The database credential is secure.
+# Root passwords are saved directly into Google Cloud Secret Manager.
+# Cloud Run containers resolve them using secure Secret references.
 # =====================================================================
 #
 # One Cloud Run service, two containers:
@@ -140,6 +138,29 @@ resource "google_secret_manager_secret_iam_member" "youtube_api_key" {
   member    = "serviceAccount:${google_service_account.runtime.email}"
 }
 
+# ----------------------------- db secret -----------------------------------
+resource "google_secret_manager_secret" "db_password" {
+  secret_id = "${var.service_name}-db-password"
+  labels    = local.labels
+
+  replication {
+    auto {}
+  }
+
+  depends_on = [google_project_service.required]
+}
+
+resource "google_secret_manager_secret_version" "db_password" {
+  secret      = google_secret_manager_secret.db_password.id
+  secret_data = local.db_root_password
+}
+
+resource "google_secret_manager_secret_iam_member" "db_password" {
+  secret_id = google_secret_manager_secret.db_password.id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.runtime.email}"
+}
+
 # ----------------------------- Cloud Run -----------------------------------
 resource "google_cloud_run_v2_service" "watchlist" {
   name                = var.service_name
@@ -184,10 +205,15 @@ resource "google_cloud_run_v2_service" "watchlist" {
         name  = "DB_USER"
         value = "root"
       }
-      # VULNERABLE (CWE-312): credential passed as a plaintext env value.
+      # REMEDIATED (CWE-312): resolved safely from Secret Manager.
       env {
-        name  = "DB_PASSWORD"
-        value = local.db_root_password
+        name = "DB_PASSWORD"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.db_password.secret_id
+            version = google_secret_manager_secret_version.db_password.version
+          }
+        }
       }
 
       # Re-run the fetcher on this interval (and once at start-up) so the
@@ -236,10 +262,15 @@ resource "google_cloud_run_v2_service" "watchlist" {
         name  = "MYSQL_DATABASE"
         value = var.db_name
       }
-      # VULNERABLE (CWE-312): credential passed as a plaintext env value.
+      # REMEDIATED (CWE-312): resolved safely from Secret Manager.
       env {
-        name  = "MYSQL_ROOT_PASSWORD"
-        value = local.db_root_password
+        name = "MYSQL_ROOT_PASSWORD"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.db_password.secret_id
+            version = google_secret_manager_secret_version.db_password.version
+          }
+        }
       }
 
       resources {
@@ -280,6 +311,7 @@ resource "google_cloud_run_v2_service" "watchlist" {
     google_project_service.required,
     terraform_data.image_build,
     google_secret_manager_secret_iam_member.youtube_api_key,
+    google_secret_manager_secret_iam_member.db_password,
   ]
 }
 

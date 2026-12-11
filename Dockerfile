@@ -1,10 +1,9 @@
 # =====================================================================
-# INTENTIONALLY VULNERABLE IMAGE - LAB / SANDBOX USE ONLY.
-# CM-0004 / CWE-1104: python:3.8-slim-buster is an end-of-life base
-# image (Python 3.8 and Debian 10 "buster" no longer get security fixes).
-# Expected fix: move to a supported base, e.g. python:3.12-slim-bookworm.
+# REMEDIATED BASE IMAGE
+# CM-0004 / CWE-1104: Upgraded to python:3.12-slim-bookworm which is
+# actively supported and receives continuous security updates.
 # =====================================================================
-FROM python:3.8-slim-buster
+FROM python:3.12-slim-bookworm
 
 LABEL org.opencontainers.image.title="antigravity-hermes-watchlist"
 LABEL org.opencontainers.image.description="Watch Next: intentionally vulnerable lab app. Do not deploy to production."
